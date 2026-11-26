@@ -1,0 +1,56 @@
+---
+- name: Deploy health check script and timer
+  hosts: web
+  become: true
+  tasks:
+    - name: Install health check script
+      ansible.builtin.copy:
+        src: healthcheck.sh
+        dest: /usr/local/bin/healthcheck.sh
+        mode: "0755"
+
+    - name: Install health check service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/healthcheck.service
+        content: |
+          [Unit]
+          Description=Host health check
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/bin/healthcheck.sh
+          SyslogIdentifier=healthcheck
+          SuccessExitStatus=1 2
+        mode: "0644"
+
+    - name: Install health check timer
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/healthcheck.timer
+        content: |
+          [Unit]
+          Description=Run host health check every 5 minutes
+
+          [Timer]
+          OnActiveSec=10s
+          OnUnitActiveSec=5min
+
+          [Install]
+          WantedBy=timers.target
+        mode: "0644"
+
+    - name: Mask openipmi (no IPMI hardware on VMs)
+      ansible.builtin.systemd:
+        name: openipmi.service
+        masked: true
+
+    - name: Clear failed state for openipmi
+      ansible.builtin.command: systemctl reset-failed openipmi.service
+      changed_when: false
+      failed_when: false
+
+    - name: Enable and start the timer
+      ansible.builtin.systemd:
+        name: healthcheck.timer
+        enabled: true
+        state: started
+        daemon_reload: true
